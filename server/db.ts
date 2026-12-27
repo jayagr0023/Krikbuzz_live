@@ -15,6 +15,7 @@ CREATE INDEX IF NOT EXISTS chat_time ON chat(match_id,created_at);
 CREATE TABLE IF NOT EXISTS commentary(match_id text NOT NULL,seq integer NOT NULL,text text NOT NULL,source text NOT NULL,PRIMARY KEY(match_id,seq),FOREIGN KEY(match_id,seq) REFERENCES balls(match_id,seq));
 CREATE TABLE IF NOT EXISTS gemini_quota_usage(window_type text NOT NULL CHECK(window_type IN ('minute','day')),window_key text NOT NULL,requests integer NOT NULL CHECK(requests>=0),PRIMARY KEY(window_type,window_key));
 CREATE TABLE IF NOT EXISTS gemini_quota_state(id integer PRIMARY KEY CHECK(id=1),retry_until timestamptz NOT NULL);
+INSERT INTO gemini_quota_state(id,retry_until) VALUES(1,'epoch') ON CONFLICT(id) DO NOTHING;
 CREATE TABLE IF NOT EXISTS outbox(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,event jsonb NOT NULL,published boolean NOT NULL DEFAULT false);
 CREATE TABLE IF NOT EXISTS summaries(match_id text NOT NULL,innings integer NOT NULL,highlights jsonb NOT NULL,PRIMARY KEY(match_id,innings));
 ALTER TABLE summaries ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'fallback';
