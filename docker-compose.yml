@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: krikbuzz
+      POSTGRES_USER: krikbuzz
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U krikbuzz"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server","--appendonly","yes"]
+    volumes: [redisdata:/data]
+  backend-1: &backend
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://krikbuzz:${POSTGRES_PASSWORD}@postgres:5432/krikbuzz
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash-lite}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SIMULATOR_INTERVAL_MS: 2500
+      CRICKET_API_KEY: ${CRICKET_API_KEY:-}
+      CRICKET_REFRESH_SECONDS: ${CRICKET_REFRESH_SECONDS:-1200}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+      YOUTUBE_REGION: ${YOUTUBE_REGION:-IN}
+      YOUTUBE_CHANNEL_IDS: ${YOUTUBE_CHANNEL_IDS:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+  backend-2: *backend
+  nginx:
+    image: nginx:alpine
+    ports: ["8080:80"]
+    volumes: ["./infra/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    depends_on: [backend-1,backend-2]
+volumes:
+  pgdata:
+  redisdata:
