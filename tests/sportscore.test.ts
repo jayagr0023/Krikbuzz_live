@@ -27,8 +27,8 @@ test('scorecard validates exact fixture; only supported player fields and facts 
 });
 test('normalize real delivery runs only when provider supplies a valid delivery list',()=>{
  const m=sportMatch(example)!;
- const detail=normalizeDetail({sport:'cricket',match:{...example,scorecard:{innings:[{inning:1,balls:[{over:17,ball:1,runs:0},{over:17,ball:2,runs:4},{over:17,ball:3,total_runs:1,wicket:true}]}]}}},m.id);
- assert.deepEqual(detail.ballByBall,[{over:'17',ball:'1',runs:0,wicket:false},{over:'17',ball:'2',runs:4,wicket:false},{over:'17',ball:'3',runs:1,wicket:true}]);
+ const detail=normalizeDetail({sport:'cricket',match:{...example,scorecard:{innings:[{inning:1,balls:[{over:17,ball:1,runs:0,commentary:'Dot ball'},{over:17,ball:2,runs:4},{over:17,ball:3,total_runs:1,wicket:true}]}]}}},m.id);
+ assert.deepEqual(detail.ballByBall,[{over:'17',ball:'1',runs:0,wicket:false,commentary:'Dot ball'},{over:'17',ball:'2',runs:4,wicket:false,commentary:null},{over:'17',ball:'3',runs:1,wicket:true,commentary:null}]);
  const malformed=normalizeDetail({sport:'cricket',match:{...example,scorecard:{innings:[{inning:1,balls:[{over:17,result:'four'}]}]}}},m.id);
  assert.equal(malformed.ballByBall,null);
 });

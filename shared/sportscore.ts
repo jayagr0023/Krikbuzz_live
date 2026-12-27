@@ -88,7 +88,7 @@ export type BattingRow={name:string;runs:number;balls:number|null;fours:number|n
 export type BowlingRow={name:string;overs:string|null;maidens:number|null;runs:number;wickets:number;economy:string|null;current:boolean};
 export type Partnership={batsmen:string[];runs:number;balls:number|null};
 export type DetailInnings={number:number;batting:BattingRow[];bowling:BowlingRow[];extras:number|null;partnerships:Partnership[]};
-export type SportBall={over:string|null;ball:string|null;runs:number;wicket:boolean};
+export type SportBall={over:string|null;ball:string|null;runs:number;wicket:boolean;commentary:string|null};
 export type CricketDataSupplement={state:'supplemented'|'no-additional-data'|'unmatched'|'unavailable'|'quota-exhausted'|'not-configured';fields:string[];quota:CricketDataQuota|null};
 export type SportDetail={state:'ok'|'error'|'mismatch'|'stale';source:'SportScore'|'CricketData.org';match:RealMatch|null;innings:DetailInnings[];ballByBall:SportBall[]|null;currentBowler:string|null;toss:string|null;playingXI:{home:string[]|null;away:string[]|null}|null;checkedAt:string|null;providerUpdatedAt:string|null;message:string;cricketDataSupplement?:CricketDataSupplement};
 const numberText=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?String(v):typeof v==='string'&&/^\d+(?:\.\d+)?$/.test(v)?v:null;
@@ -111,7 +111,7 @@ function parseDeliveryRows(rows:unknown[]):SportBall[]|null{
   if(typeof runs!=='number')return null;
   const wicketValue=row.wicket??row.is_wicket??row.isWicket;
   const wicket=wicketValue===true||(typeof wicketValue==='string'&&wicketValue.length>0)||(!!wicketValue&&typeof wicketValue==='object'&&Object.keys(record(wicketValue)).length>0)||(typeof row.wickets==='number'&&row.wickets>0)||(Array.isArray(row.wickets)&&row.wickets.length>0);
-  deliveries.push({over:deliveryPosition(row.over??row.over_number??row.overNumber),ball:deliveryPosition(row.ball??row.ball_number??row.ballNumber),runs,wicket});
+  deliveries.push({over:deliveryPosition(row.over??row.over_number??row.overNumber),ball:deliveryPosition(row.ball??row.ball_number??row.ballNumber),runs,wicket,commentary:text(row.commentary??row.commentary_text??row.description??row.text,500)||null});
  }
  return deliveries.slice(-12);
 }

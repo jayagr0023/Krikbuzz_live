@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {answerFromSnapshot,cachedCricketDataMatchInfo,cachedRealMatches,cricketDataQuota,findCricketDataCandidate,loadRealMatches,normalizeCricketDataMatch,normalizeMatch,parseOvers,refreshPeriod} from '../shared/real-matches';
+import {answerFromSnapshot,cachedCricketDataMatchInfo,cachedRealMatches,cricketDataQuota,findCricketDataCandidate,loadRealMatches,normalizeCricketDataMatch,normalizeMatch,observeScoreSnapshot,parseOvers,refreshPeriod} from '../shared/real-matches';
 const example={id:'provider-match-1',name:'South Africa Women vs India Women',teams:['South Africa Women','India Women'],matchType:'t20',venue:'Benoni',dateTimeGMT:'2026-12-26T16:00:00',status:'In progress',matchStarted:true,matchEnded:false,score:[{inning:'South Africa Women Inning 1',r:144,w:7,o:17.2}]};
 test('normalize real innings and calculate run rate using legal balls, never decimal overs',()=>{
  const match=normalizeMatch(example)!;assert.equal(match.state,'live');assert.equal(match.startsAt,'2026-12-26T16:00:00.000Z');assert.equal(match.innings[0].legalBalls,104);assert.equal(match.innings[0].runRate,8.31);assert.equal(parseOvers(17.6),null);assert.equal(parseOvers('0.0')?.legalBalls,0);
@@ -10,6 +10,16 @@ test('normalize real innings and calculate run rate using legal balls, never dec
  assert.equal(normalizeMatch({...example,matchStarted:false,status:'Match yet to begin',score:[]})?.state,'upcoming');
  assert.equal(normalizeMatch({...example,matchStarted:undefined,status:'Unknown'})?.state,'unknown');
  assert.equal(normalizeMatch({...example,score:[{inning:'India Women Inning 1',r:null,w:0,o:0}]})?.innings.length,0);
+});
+test('score snapshot updates report observed score changes and ignore unchanged or regressed provider data',()=>{
+ const previous=normalizeMatch(example)!.innings,current=[{...previous[0],runs:153,wickets:8,overs:'19.1',legalBalls:115}],at='2026-12-27T12:00:00.000Z';
+ const change=observeScoreSnapshot(previous,current,at);
+ assert.deepEqual(change.updates,[{id:previous[0].name+':'+at,innings:previous[0].name,observedAt:at,previousRuns:144,previousWickets:7,runs:153,wickets:8,previousOvers:'17.2',overs:'19.1'}]);
+ assert.deepEqual(observeScoreSnapshot(change.snapshot,current,at).updates,[]);
+ const regressed=observeScoreSnapshot(change.snapshot,[{...current[0],runs:150,legalBalls:110,overs:'18.2'}],at);
+ assert.deepEqual(regressed.updates,[]);assert.equal(regressed.snapshot[0].runs,153);
+ const first=observeScoreSnapshot([],current,at).updates[0];
+ assert.equal(first.previousRuns,null);assert.equal(first.runs,153);
 });
 test('grounded questions answer known statistics and refuse unsupported player statistics',()=>{
  const m=normalizeMatch(example)!;assert.match(answerFromSnapshot(m,'What is the score?'),/144\/7/);

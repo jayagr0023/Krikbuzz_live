@@ -1,6 +1,24 @@
 /** Score snapshots supplied by CricketData.org. Never treat a fixture clock or demo value as a delivery. */
 export type MatchState='live'|'break'|'upcoming'|'completed'|'unknown';
 export type RealInnings={name:string;runs:number;wickets:number;overs:string|null;legalBalls:number|null;runRate:number|null};
+export type LiveMatchUpdate={id:string;innings:string;observedAt:string;previousRuns:number|null;previousWickets:number|null;runs:number;wickets:number;previousOvers:string|null;overs:string|null};
+export function observeScoreSnapshot(previous:RealInnings[],current:RealInnings[],observedAt:string):{updates:LiveMatchUpdate[];snapshot:RealInnings[]}{
+ const previousByName=new Map(previous.map(innings=>[innings.name,innings])),latest=new Map(previousByName),updates:LiveMatchUpdate[]=[];
+ for(const innings of current){
+  const before=previousByName.get(innings.name);
+  if(!before){
+   latest.set(innings.name,innings);
+   if(innings.runs>0||innings.wickets>0||innings.overs!==null)updates.push({id:`${innings.name}:${observedAt}`,innings:innings.name,observedAt,previousRuns:null,previousWickets:null,runs:innings.runs,wickets:innings.wickets,previousOvers:null,overs:innings.overs});
+   continue;
+  }
+  if(innings.runs<before.runs||innings.wickets<before.wickets||(before.legalBalls!==null&&innings.legalBalls!==null&&innings.legalBalls<before.legalBalls))continue;
+  const accepted=innings.legalBalls===null&&before.legalBalls!==null?{...innings,overs:before.overs,legalBalls:before.legalBalls,runRate:before.runRate}:innings;
+  const scoreChanged=accepted.runs!==before.runs||accepted.wickets!==before.wickets,oversChanged=accepted.overs!==null&&accepted.overs!==before.overs;
+  if(scoreChanged||oversChanged)updates.push({id:`${innings.name}:${observedAt}`,innings:innings.name,observedAt,previousRuns:before.runs,previousWickets:before.wickets,runs:accepted.runs,wickets:accepted.wickets,previousOvers:before.overs,overs:accepted.overs});
+  latest.set(innings.name,accepted);
+ }
+ return {updates,snapshot:[...latest.values()]};
+}
 export type RealProvider='CricketData.org'|'SportScore';
 export type RealMatch={id:string;name:string;teams:string[];format:string;venue:string|null;startsAt:string|null;status:string;state:MatchState;innings:RealInnings[];competition?:string;seriesId?:string;fantasyEnabled?:boolean;provider?:RealProvider;teamLogos?:[string|null,string|null];providerSlug?:string};
 export type CricketDataQuota={used:number;limit:number;remaining:number};
