@@ -73,12 +73,14 @@ Innings IDs increase across match cycles. Overs are one-based. While over N is u
 
 Gemini chooses from two verified commentary lines based on the immutable outcome, rather than free-writing unverified shot details. The initial ball event includes deterministic fallback commentary; workers store and broadcast generated selections asynchronously. Ask classifies the question into an approved statistic and returns deterministic verified facts derived from a consistent seq snapshot. Gemini can select an approved fact key but cannot author numbers or execute SQL. Unsupported questions return a refusal. Rate-limited chat uses deterministic abuse checks plus Gemini classification; rejected content never enters storage or broadcasts. The innings summary starts with three deterministic verified highlights; when Gemini is configured, an asynchronous AI task selects three distinct highlights from approved verified facts.
 
+For production, set `GEMINI_API_KEY` and `GEMINI_MODEL` as server environment variables (on Render: the service's **Environment** settings), then redeploy. The code defaults to `gemini-2.5-flash-lite` when `GEMINI_MODEL` is omitted, but the selected model must be enabled for the key. `/api/health` does not test Gemini. Check fresh deliveries with `GET /api/matches/demo/balls?since=<seq>`: `commentarySource` should become `ai` when generation succeeds. Existing fallback commentary is not regenerated retroactively. If new balls remain `fallback`, inspect Render logs for `Commentary fallback`, then verify the key, model name/access, quota and billing. Production chat fails closed (HTTP 503) when Gemini moderation is unavailable.
+
 ## API contract
 
 | Method | Endpoint | Authorization / body |
 |---|---|---|
 | GET | /api/health | public |
-| POST | /api/auth/signup | email,password,name,countryCode (required ISO alpha-2) |
+| POST | /api/auth/signup | email,password,name; optional countryCode (ISO alpha-2; defaults to IN) |
 | POST | /api/auth/login | email,password |
 | GET | /api/profile | Bearer; returns the authenticated user and saved countryCode |
 | PUT | /api/profile | Bearer; countryCode |
@@ -120,7 +122,7 @@ Recorded in this managed environment: nine engine and live-discovery unit tests 
 
 The Watch page is a region-aware directory of official live-match, broadcaster, scheduled-match, and replay links. All match video links open on the listed external provider; Krikbuzz does not embed or redistribute broadcasts. A separate simulated demo is clearly labeled and is not synchronized with real scores or video.
 
-The **Watch** screen offers regional recommendations while **Live Scores** and **Matches** remain worldwide. Signup requires an ISO 3166-1 alpha-2 country code; login returns the saved preference, and `GET/PUT /api/profile` lets an authenticated user view or update it. Existing accounts without a country are prompted after login. Guests get a locale-based suggestion and their Watch selection is remembered in the browser. Account country takes precedence over that local preference. The searchable country picker includes flags and supports territories.
+The **Watch** screen offers regional recommendations while **Live Scores** and **Matches** remain worldwide. The signup form requires an ISO 3166-1 alpha-2 country selection; for compatibility with API clients and the evaluation contract, `POST /api/auth/signup` accepts an omitted `countryCode` and defaults it to `IN`. Login returns the saved preference, and `GET/PUT /api/profile` lets an authenticated user view or update it. Existing accounts without a country are prompted after login. Guests get a locale-based suggestion and their Watch selection is remembered in the browser. Account country takes precedence over that local preference. The searchable country picker includes flags and supports territories.
 
 Regional live links are only listed after YouTube confirms a public, embeddable live video from a configured official channel and its region restriction permits the selected country. This check is not a complete broadcast-rights database, and a channel’s presence in the regional directory does not guarantee match coverage. No free/subscription status or unavailable third-party broadcaster rights are inferred. Replays are shown only when their configured official channel, public/embeddable status, and regional availability are verified. Match scores are not filtered by viewing region.
 

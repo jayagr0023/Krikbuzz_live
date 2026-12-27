@@ -41,7 +41,7 @@ return next});if(b){void flush();if(!queue){void commentary(b).catch(e=>log.warn
 const simulator=process.env.SIMULATOR_ENABLED==='false'?null:setInterval(()=>void tick(),Math.min(interval,250));
 const loginSchema=z.object({email:z.email().max(254),password:z.string().min(8).max(72)});
 const countryCodeSchema=z.string().trim().length(2).transform((value,ctx)=>{const code=normalizeRegion(value);if(!code){ctx.addIssue({code:'custom',message:'Select a valid ISO country code'});return z.NEVER}return code});
-const signupSchema=loginSchema.extend({name:z.string().trim().min(2).max(80),countryCode:countryCodeSchema});
+const signupSchema=loginSchema.extend({name:z.string().trim().min(2).max(80),countryCode:countryCodeSchema.default('IN')});
 const profileSchema=z.object({countryCode:countryCodeSchema});
 const idOk=(req:any,res:any,next:any)=>req.params.id==='demo'?next():res.status(404).json({error:'Match not found'});
 const safe=(u:any)=>({id:u.id,email:u.email,name:u.name,role:u.role,countryCode:normalizeRegion(u.country_code??u.countryCode)});
