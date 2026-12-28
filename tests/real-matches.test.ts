@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {answerFromSnapshot,cachedCricketDataMatchInfo,cachedRealMatches,cricketDataQuota,findCricketDataCandidate,loadRealMatches,normalizeCricketDataMatch,normalizeMatch,observeScoreSnapshot,parseOvers,refreshPeriod} from '../shared/real-matches';
+import {answerFromSnapshot,cachedCricketDataMatchInfo,cachedRealMatches,cricketDataQuota,displayMatchStatus,filterRealMatches,findCricketDataCandidate,loadRealMatches,normalizeCricketDataMatch,normalizeMatch,observeScoreSnapshot,parseOvers,refreshPeriod,stableTeamId} from '../shared/real-matches';
 const example={id:'provider-match-1',name:'South Africa Women vs India Women',teams:['South Africa Women','India Women'],matchType:'t20',venue:'Benoni',dateTimeGMT:'2026-12-26T16:00:00',status:'In progress',matchStarted:true,matchEnded:false,score:[{inning:'South Africa Women Inning 1',r:144,w:7,o:17.2}]};
 test('normalize real innings and calculate run rate using legal balls, never decimal overs',()=>{
  const match=normalizeMatch(example)!;assert.equal(match.state,'live');assert.equal(match.startsAt,'2026-12-26T16:00:00.000Z');assert.equal(match.innings[0].legalBalls,104);assert.equal(match.innings[0].runRate,8.31);assert.equal(parseOvers(17.6),null);assert.equal(parseOvers('0.0')?.legalBalls,0);
@@ -20,6 +20,28 @@ test('score snapshot updates report observed score changes and ignore unchanged 
  assert.deepEqual(regressed.updates,[]);assert.equal(regressed.snapshot[0].runs,153);
  const first=observeScoreSnapshot([],current,at).updates[0];
  assert.equal(first.previousRuns,null);assert.equal(first.runs,153);
+});
+test('real match filters support worldwide status/search and stable favorite team IDs',()=>{
+ const matches=[
+  normalizeMatch({...example,id:'live-india',name:'India vs Australia',teams:['India','Australia'],state:undefined,status:'In progress',matchStarted:true})!,
+  normalizeMatch({...example,id:'upcoming-england',name:'England vs Australia',teams:['England','Australia'],status:'Scheduled',matchStarted:false,score:[]})!,
+  normalizeMatch({...example,id:'result-south-africa',name:'South Africa vs New Zealand',teams:['South Africa','New Zealand'],status:'South Africa won by 2 runs',matchEnded:true})!
+ ];
+ assert.equal(filterRealMatches(matches,'Live now','All formats','',[],false).length,1);
+ assert.equal(filterRealMatches(matches,'Upcoming','All formats','england',[],false)[0].id,'upcoming-england');
+ const indiaId=matches[0].teamIds![0];
+ assert.equal(filterRealMatches(matches,'All matches','All formats','',[indiaId],true)[0].id,'live-india');
+ assert.equal(filterRealMatches(matches,'Results','All formats','',[indiaId],true).length,0);
+});
+test('team identifiers are stable normalized identifiers rather than display names',()=>{
+ assert.equal(stableTeamId('New Zealand'),'team-new-zealand');
+ assert.equal(stableTeamId('New Zealand'),normalizeMatch({...example,teams:['New Zealand','India']})?.teamIds?.[0]);
+ assert.notEqual(stableTeamId('New Zealand'),stableTeamId('South Africa'));
+});
+test('match status replaces raw home and away innings labels with team names',()=>{
+ assert.equal(displayMatchStatus({status:'1st innings (home)',teams:['South Africa','England']}),'1st innings · South Africa');
+ assert.equal(displayMatchStatus({status:'2nd innings (away)',teams:['South Africa','England']}),'2nd innings · England');
+ assert.equal(displayMatchStatus({status:'End of day',teams:['South Africa','England']}),'End of day');
 });
 test('grounded questions answer known statistics and refuse unsupported player statistics',()=>{
  const m=normalizeMatch(example)!;assert.match(answerFromSnapshot(m,'What is the score?'),/144\/7/);

@@ -141,3 +141,45 @@
  .replay-grid .replay-card>svg{position:absolute;top:13px;right:11px;width:15px;height:15px}
 }
 @media(max-width:480px){.replay-grid{grid-template-columns:1fr}.replay-grid .replay-card{min-height:0}.replay-grid .replay-card .replay-type{font-size:11px}}
+
+.favorite-team-list{display:flex;flex-wrap:wrap;gap:6px}
+.favorite-team-list button,.favorite-filter{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:6px 9px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--muted);font:inherit;font-size:11px;font-weight:700;cursor:pointer}
+.favorite-team-list button.following,.favorite-filter.active{border-color:var(--green);background:var(--green-soft);color:var(--green)}
+.favorite-filter:disabled{opacity:.55;cursor:not-allowed}
+.featured-match-card .favorite-team-list button{border-color:#ffffff35;background:#ffffff12;color:#e3f2ea}
+.featured-match-card .favorite-team-list button.following{border-color:#b4e8ca;background:#ffffff24;color:#fff}
+.replay-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;color:var(--muted);font-size:12px}
+.replay-pagination>div{display:flex;align-items:center;gap:10px}
+.replay-pagination .outline-button{min-height:36px;padding:7px 11px;font-size:12px}
+.replay-pagination .outline-button:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:480px){.replay-pagination{align-items:flex-start;flex-direction:column}.replay-pagination>div{width:100%;justify-content:space-between}}
+@media(max-width:720px){.favorite-filter{flex:none}.native-control-bar{align-items:stretch}.favorite-team-list button{min-height:36px}}
+.favorite-team-list button:disabled{opacity:.6;cursor:wait}
+.favorite-error{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.user-dashboard{display:grid;gap:16px;padding:8px 0 24px}
+.dashboard-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.dashboard-heading h1{font-size:clamp(25px,4vw,36px);letter-spacing:-.7px;margin:4px 0}
+.dashboard-heading p:last-child{color:var(--muted)}
+.dashboard-stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.dashboard-stat{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 10px;padding:16px}
+.dashboard-stat>svg{grid-row:span 2;color:var(--green)}
+.dashboard-stat span{font-size:12px;color:var(--muted)}
+.dashboard-stat strong{font-size:23px}
+.dashboard-section{padding:14px;min-width:0}
+.dashboard-section>.card-title{padding:0 0 12px}
+.dashboard-match-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;min-width:0}
+.dashboard-match-list,.dashboard-predictions{display:grid;gap:8px}
+.dashboard-match{display:grid;gap:4px;text-align:left;background:var(--input);border:1px solid var(--border);border-radius:8px;padding:11px;color:var(--text);cursor:pointer}
+.dashboard-match:hover{border-color:var(--green);background:var(--hover)}
+.dashboard-match strong{overflow-wrap:anywhere}
+.dashboard-match small{color:var(--muted);overflow-wrap:anywhere}
+.dashboard-empty{color:var(--muted);font-size:13px;line-height:1.55;padding:6px 0}
+.dashboard-favorites{display:flex;flex-wrap:wrap;gap:8px}
+.dashboard-favorite{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:20px;background:var(--card);color:var(--text);font:inherit;font-size:12px}
+.dashboard-favorite span{color:var(--muted);font-size:11px}
+.dashboard-favorite:disabled{opacity:.6}
+.dashboard-account{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.dashboard-account p,.dashboard-account>span{color:var(--muted);font-size:12px}
+.dashboard-section .country-picker{margin:8px 0}
+@media(max-width:720px){.dashboard-stat-grid{grid-template-columns:1fr}.dashboard-match-columns{grid-template-columns:1fr}.dashboard-account{align-items:flex-start;flex-direction:column}.dashboard-heading{align-items:flex-start;flex-direction:column}}
+@media(max-width:380px){.dashboard-stat{padding:12px}.dashboard-section{padding:11px}.dashboard-favorite{max-width:100%;overflow-wrap:anywhere}}

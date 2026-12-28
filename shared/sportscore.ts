@@ -1,7 +1,7 @@
 /** SportScore's documented, key-free cricket API. Only normalized match data is returned to the UI.
  * Terms: https://sportscore.com/developers/terms/ — visible attribution, cache and fair use.
  */
-import {parseOvers,answerFromSnapshot,findCricketDataCandidate,cachedCricketDataMatchInfo,sameCricketFixture,type CricketDataQuota,type RealMatch,type RealInnings,type RealFeed,type MatchState} from './real-matches';
+import {parseOvers,answerFromSnapshot,findCricketDataCandidate,cachedCricketDataMatchInfo,sameCricketFixture,stableTeamId,type CricketDataQuota,type RealMatch,type RealInnings,type RealFeed,type MatchState} from './real-matches';
 const BASE='https://sportscore.com/api/v1/';
 export const SPORTSCOREREFRESH=60;
 export const SPORTDETAILREFRESH=30;
@@ -42,7 +42,7 @@ export function sportMatch(input:unknown):RealMatch|null{
    innings.push({name,runs:row.runs,wickets:row.wickets,overs:over?.overs??null,legalBalls:over?.legalBalls??null,runRate:over?.legalBalls?Math.round(row.runs*600/over.legalBalls)/100:null});
   }
  }
- return {id:'sportscore:'+slug+':'+startsAt,provider:'SportScore',providerSlug:slug,name:home+' vs '+away,teams:[home,away],format:formatOf(competition,m.match_type),venue:text(m.venue,150)||null,startsAt,status:result||statusText||rawStatus||'Status not supplied',state,innings,competition:competition||undefined,teamLogos:[logo(m.home_logo),logo(m.away_logo)]};
+ return {id:'sportscore:'+slug+':'+startsAt,provider:'SportScore',providerSlug:slug,name:home+' vs '+away,teams:[home,away],teamIds:[stableTeamId(home),stableTeamId(away)],format:formatOf(competition,m.match_type),venue:text(m.venue,150)||null,startsAt,status:result||statusText||rawStatus||'Status not supplied',state,innings,competition:competition||undefined,teamLogos:[logo(m.home_logo),logo(m.away_logo)]};
 }
 async function providerGet(path:string,params:Record<string,string>,request:typeof fetch){
  const url=new URL(BASE+path);for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);

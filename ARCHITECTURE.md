@@ -59,6 +59,7 @@ The schema is declared as idempotent DDL in `server/db.ts`; PostgreSQL schema se
 erDiagram
   USERS ||--o{ PREDICTIONS : makes
   MATCHES ||--o{ PREDICTIONS : receives
+  USERS ||--o{ FAVORITES : follows
   MATCHES ||--o{ BALLS : sequences
   MATCHES ||--o{ CHAT : contains
   USERS ||--o{ CHAT : writes
@@ -70,15 +71,16 @@ erDiagram
 | Table | Key fields and purpose |
 |---|---|
 | `users` | `id` primary key; unique email; name; bcrypt password hash; `fan`/`admin` role; nullable ISO alpha-2 `country_code` for legacy accounts. |
+| `favorites` | Authenticated user's canonicalized `team_id` and display name; composite `(user_id,team_id)` primary key and user cascade deletion prevent duplicate rows and cross-account access. |
 | `matches` | Match ID, monotonically increasing `seq`, current authoritative score JSON, and update timestamp. The server seeds `demo`. |
 | `balls` | Immutable event and score snapshots keyed by `(match_id, seq)`; `match_id` references `matches`. Indexed by match/innings/over. |
 | `predictions` | Fan choice and settlement keyed by `(user_id, match_id, innings, over_no)`; references user and match. |
 | `chat` | Approved chat message, author, match, content, and timestamp; references user and match. |
 | `commentary` | Selected commentary keyed by `(match_id, seq)` and foreign-keyed to `balls`; stores text and `ai`/`fallback` source. |
 | `summaries` | Verified highlight JSON and source keyed by `(match_id, innings)`. The current DDL does not declare a foreign key. |
-| `outbox` | Durable event JSON plus publication state; events are at-least-once and may be delivered more than once. |
+| `outbox` | Durable event JSON, publication state, and an expiring claim token/lease; crash after publish but before acknowledgement can still cause at-least-once delivery. |
 | `push_subscriptions` | Endpoint, user, and validated subscription JSON; deleting the user cascades to subscriptions. |
-| `push_delivery` | `(endpoint, seq)` claim prevents duplicate wicket push attempts for a subscription; endpoint references `push_subscriptions`. |
+| `push_delivery` | `(endpoint, match_id, event_type, seq)` claim prevents duplicate wicket/result push attempts for a subscription; endpoint references `push_subscriptions`. |
 | `gemini_quota_usage` | Shared per-minute and Pacific-calendar-day request counters. |
 | `gemini_quota_state` | Singleton shared provider cooldown (`retry_until`) for Gemini rate-limit responses. |
 
@@ -86,11 +88,12 @@ erDiagram
 
 ## Ball simulator, sequencing, and reconnect/replay
 
-1. The simulator calls `tick()` on a short interval. `SIMULATOR_INTERVAL_MS` (default `2500`) is the minimum normal delivery spacing; it is checked against the persisted match update time. An in-process guard prevents overlapping ticks in one API process.
+1. The simulator calls `tick()` on a short interval. `SIMULATOR_INTERVAL_MS` (default `2500`) is the minimum normal delivery spacing; it is checked against the persisted match update time while holding the `demo` match row lock. The in-process guard additionally prevents overlapping ticks within one API process. The row lock/timestamp check makes periodic simulation authoritative across processes sharing PostgreSQL; manual admin simulation requests intentionally force a tick.
 2. A database transaction locks the `demo` match row, calculates the next ball from the saved score, assigns `seq = previous seq + 1`, inserts the immutable `balls` row, updates the match snapshot, and records the event in `outbox`.
-3. The outbox flusher publishes stored events. Each process broadcasts locally; with Redis enabled, it also publishes to `krikbuzz:demo`, and other instances relay the event to their connected clients. Outbox rows remain pending if publication fails, so clients must tolerate duplicates.
-4. The client tracks the highest applied ball sequence, drops duplicate/old balls, and reconnects with its last cursor. It uses jittered exponential reconnect delay and REST recovery for sequence gaps.
-5. On a WebSocket connection, the server installs the client as replaying, buffers incoming live balls, queries persisted balls after the cursor, and drains only contiguous sequence values before switching to live delivery. A periodic database-watermark reconciliation (about every 850 ms) replays missed rows.
+3. Outbox workers atomically claim unpublished rows with `FOR UPDATE SKIP LOCKED` and a 60-second lease. After publishing locally/through Redis and enqueueing optional BullMQ work, the worker acknowledges its claim. Failed workers release claims; a process crash expires the lease. A crash after publication but before acknowledgement can duplicate an event, so clients must tolerate at-least-once delivery.
+4. The client bootstraps and resynchronizes from `GET /api/matches/demo/snapshot`, which returns the latest score watermark and at most 200 recent deliveries. It tracks the highest applied sequence, drops duplicate/old balls, and reconnects with jittered exponential delay.
+5. On a WebSocket connection, the server installs the client as replaying and buffers incoming live balls. It replays contiguous persisted events only when the cursor is within 200 events of the current watermark; otherwise it emits `resync_required` and the client fetches a fresh bounded snapshot instead of replaying an unbounded history. Concurrent in-window replays with the same cursor share one in-flight database read. A periodic database-watermark reconciliation (about every 850 ms) fetches missed rows once for all behind clients, then drains each client's contiguous sequence buffer.
+6. Graceful shutdown stops simulator/reconciliation timers, closes network clients, and waits for an active simulator transaction and outbox flush before draining workers and closing the database.
 
 Ball sequence is authoritative; commentary updates, chat, predictions, leaderboard, and summary events do not increment the ball cursor. Slow sockets are closed when the buffered write amount exceeds 1 MiB. Heartbeats run every 15 seconds. The client can additionally query `GET /api/matches/demo/balls?since=<seq>`.
 
@@ -99,8 +102,9 @@ Ball sequence is authoritative; commentary updates, chat, predictions, leaderboa
 - Predictions identify an innings and one-based over, with one of three run buckets: `0-5`, `6-10`, or `11+`.
 - `nextPrediction()` calculates the currently open target. Once an over has a delivery attempt, the following over is the target; before the first attempt of a new over, that over remains open. The API validates the requested innings/over against that value.
 - Prediction creation and simulator delivery use database transactions and the same match-row lock. A primary-key constraint additionally permits only one prediction for a user/match/innings/over.
-- At over or innings completion, pending predictions are settled against the actual over total, including extras: exact bucket earns 10 points, an adjacent bucket earns 3, otherwise 0. Unstarted overs are removed when an innings ends.
-- The leaderboard aggregates settled points, exact hits, and prediction count by user. It is broadcast when an over or innings completes.
+- At over or innings completion, pending predictions are settled inside the ball transaction against the actual over total, including extras: exact bucket earns 10 points, an adjacent bucket earns 3, otherwise 0. The selection and update both require `points IS NULL`, making retries idempotent. Unstarted overs are removed when an innings ends.
+- Prediction creation, history, chat, summaries, and leaderboard queries include the requested match ID. IDs are syntactically validated and currently only the persisted `demo` simulator is enabled; no other match routes are exposed until real match records have supported state transitions.
+- The leaderboard aggregates settled points, exact hits, and prediction count by user. HTTP history and leaderboard reads use bounded `limit`/`offset`; chat supports a bounded page and stable `(created_at,id)` cursor. Leaderboards broadcast when an over or innings completes.
 
 ## Gemini integration and safety
 
@@ -140,14 +144,16 @@ If verified delivery rows exist, the details page shows only the provider-suppli
 
 ## Watch and video discovery
 
-The Watch page is region-aware, while match scores remain worldwide. It can show official channel/broadcaster links, verified live or scheduled YouTube videos, and verified replays. Automatic YouTube discovery uses a server-side `YOUTUBE_API_KEY`, an allowlist of official channels, and YouTube API checks for public/embeddable status, actual/scheduled broadcast metadata, and regional restrictions. Searches are bounded and cached; there is no complete broadcast-rights database, so availability is not guaranteed. A channel/broadcaster link is not itself proof of a match-specific live stream. The app does not ingest or redistribute broadcasts.
+The Watch page is region-aware, while match scores remain worldwide. It can show official channel/broadcaster links, verified live or scheduled YouTube videos, and verified replays. Replay filtering includes text, team, category and format; results can be sorted by title, channel or format and paginated locally. If regional live videos exist but none can be confidently matched to a current fixture, the UI says so instead of reporting that no regional live streams exist. Automatic YouTube discovery uses a server-side `YOUTUBE_API_KEY`, an allowlist of official channels, and YouTube API checks for public/embeddable status, actual/scheduled broadcast metadata, and regional restrictions. Searches are bounded and cached; there is no complete broadcast-rights database, so availability is not guaranteed. A channel/broadcaster link is not itself proof of a match-specific live stream. The app does not ingest or redistribute broadcasts.
 
 ## Authentication and security
 
 - Passwords are hashed with bcrypt. Signup requires a name and password; API `countryCode` is optional and defaults to `IN` for compatibility, while the UI requires a country selection. Legacy profiles may still have a null country.
+- Favorite-team APIs require a valid Bearer token and derive ownership exclusively from the authenticated user; the API rejects client-supplied user IDs. The `(user_id,team_id)` primary key makes saves idempotent and favorites synchronize through PostgreSQL. Guest follow actions open the sign-in flow without changing favorite state.
 - JWT bearer tokens contain the user ID and expire after seven days. `JWT_SECRET` is mandatory in production; an ephemeral secret is used only when developing without one.
 - Roles are `fan` and `admin`; the simulation control endpoint checks for an admin. User responses omit password hashes.
 - Zod validates request shapes and ISO country codes. SQL statements use parameters. Request bodies are limited to 32 KiB.
+- All API routes except health have a 240-request/minute limit; signup, login, chat and Q&A have additional route-level limits. Redis shares limiter state across replicas; in-memory fallback is per-process.
 - Helmet security headers are enabled; CORS is restricted to `CLIENT_URL` when configured. Set it for the public UI origin, especially when frontend/API origins differ. The WebSocket upgrade also checks the configured origin.
 - Signup, login, chat, and Q&A have request limits. With Redis, these limits are shared through Redis; without Redis, the in-memory limiter is per process and is not a multi-replica control.
 - Provider keys stay in server/Worker environment variables. Do not expose keys through frontend `VITE_*` variables or commit populated `.env` files.
@@ -157,15 +163,17 @@ The Watch page is region-aware, while match scores remain worldwide. It can show
 
 With `REDIS_URL`, API processes use Redis Pub/Sub for cross-instance WebSocket fan-out and BullMQ for asynchronous commentary, innings summary, and push jobs. Without Redis, the single-instance process handles those jobs directly; persisted ball rows and reconnect replay remain authoritative.
 
-PostgreSQL remains the source of truth for sequence, scores, predictions, outbox, commentary, and Gemini quotas. Redis messages are ephemeral; the reconnect/reconciliation path reads PostgreSQL. When using `DATABASE_URL`, all `db.tx()` transactions currently take the same PostgreSQL advisory transaction lock (`812403`), in addition to table/row locks. This simplifies cross-instance correctness but serializes unrelated transactions and will limit throughput.
+PostgreSQL remains the source of truth for sequence, scores, predictions, outbox, commentary, and Gemini quotas. Redis messages are ephemeral; the reconnect/reconciliation path reads PostgreSQL. Normal transactions rely on row locks and atomic upserts rather than a database-wide transaction lock. A PostgreSQL advisory transaction lock is retained only while applying startup schema DDL.
 
 Other current limits:
 
-- The included 50-client load test is a single-instance local test, not a multi-node capacity guarantee.
+- `npm run test:load:scale` measures 50, 100, 500 and 1,000 WebSocket clients on separate single-instance PGlite runs. In the latest Windows run all sizes had zero sequence errors and all reconnecting clients advanced after reconnection; final sequence lag was 0, 0, 6 and 15 deliveries, and replay-inclusive latency p95 was about 1.7s, 1.7s, 6.8s and 12.9s. Sampled working sets were about 402, 398, 429 and 489 MiB. These local measurements do not certify PostgreSQL/Redis multi-instance behavior or production capacity; the sequence lag at 500/1,000 clients is a real observed timeliness limitation.
 - Real-match/video caches are partly process-local; hosted Worker cache behavior is isolate/host dependent. CricketData's process-local counter cannot guarantee a single global quota across isolated deployments.
-- The backend has VAPID subscription and delivery code, but no working service worker is included; the current UI falls back to tab-only notifications.
-- Outbox delivery is at-least-once. Clients must deduplicate repeated event IDs/sequences.
+- `public/sw.js` caches the static app shell for offline access, excludes API/WebSocket requests, and displays demo wicket/result push notifications when VAPID is configured and browser permission is granted. Mobile browser delivery has not been independently validated. The enabled preference is browser-local; category-specific account preferences and cross-device sync are not implemented. Real match-start/result alerts are not implemented because no background real-feed scheduler exists.
+- Outbox delivery is at-least-once even with leases because publication and database acknowledgement cannot be one atomic transaction. Clients must deduplicate repeated event IDs/sequences.
 - The two-backend Docker Compose setup is an example, not a production-ready public platform: it has no TLS configuration, deployment automation, or verified failover/capacity settings.
 - The hosted Worker intentionally does not implement the persistent simulator/auth/WebSocket routes.
 
-Before scaling further, narrow the database transaction lock, move process-local caches and free-provider quota accounting into shared atomic storage, and run representative multi-instance load and reconnect tests.
+The real-match list supports status, format and text search plus account-backed favorite-team filters. Stable team IDs are currently derived from normalized provider names, not a universal provider team identifier; provider aliases or future naming changes can therefore split a team's favorite. Provider feeds do not consistently expose player profiles, recent form or head-to-head data; those remain unavailable rather than inferred. There is no free-form pre-match/post-match AI analysis yet; current Gemini work is constrained to verified demo commentary, Q&A and innings summaries.
+
+Before scaling further, move process-local caches and free-provider quota accounting into shared atomic storage, and run representative multi-instance PostgreSQL/Redis failure and reconnect tests. The local scale measurements above are not production capacity claims.

@@ -20,7 +20,24 @@ export function observeScoreSnapshot(previous:RealInnings[],current:RealInnings[
  return {updates,snapshot:[...latest.values()]};
 }
 export type RealProvider='CricketData.org'|'SportScore';
-export type RealMatch={id:string;name:string;teams:string[];format:string;venue:string|null;startsAt:string|null;status:string;state:MatchState;innings:RealInnings[];competition?:string;seriesId?:string;fantasyEnabled?:boolean;provider?:RealProvider;teamLogos?:[string|null,string|null];providerSlug?:string};
+export type RealMatch={id:string;name:string;teams:string[];teamIds?:string[];format:string;venue:string|null;startsAt:string|null;status:string;state:MatchState;innings:RealInnings[];competition?:string;seriesId?:string;fantasyEnabled?:boolean;provider?:RealProvider;teamLogos?:[string|null,string|null];providerSlug?:string};
+export type FavoriteTeam={teamId:string;name:string};
+export function displayMatchStatus(match:Pick<RealMatch,'status'|'teams'>){
+ const innings=match.status.match(/^(\d+(?:st|nd|rd|th)\s+innings)\s*\((home|away)\)$/i);
+ if(!innings)return match.status;
+ const team=match.teams[innings[2].toLowerCase()==='home'?0:1];
+ return team?`${innings[1]} · ${team}`:innings[1];
+}
+export function stableTeamId(name:string){
+ const normalized=name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+ const fallback=Array.from(name.normalize('NFC'),char=>char.codePointAt(0)!.toString(16)).join('-');
+ return 'team-'+(normalized||'u-'+fallback);
+}
+export type MatchListFilter='All matches'|'Live now'|'Upcoming'|'Results';
+export function filterRealMatches(matches:RealMatch[],filter:MatchListFilter,format:string,search:string,favoriteTeamIds:string[],favoritesOnly:boolean){
+ const term=search.trim().toLowerCase();
+ return matches.filter(match=>(filter==='All matches'||filter==='Live now'&&['live','break'].includes(match.state)||filter==='Upcoming'&&match.state==='upcoming'||filter==='Results'&&match.state==='completed')&&(!favoritesOnly||match.teams.some((team,index)=>favoriteTeamIds.includes(match.teamIds?.[index]??stableTeamId(team))))&&(format==='All formats'||match.format===format)&&[match.name,...match.teams,match.competition??'',match.venue??''].join(' ').toLowerCase().includes(term));
+}
 export type CricketDataQuota={used:number;limit:number;remaining:number};
 export type RealFeed={state:'ok'|'unconfigured'|'error'|'stale';source:RealProvider;checkedAt:string|null;refreshSeconds:number;matches:RealMatch[];message:string;limited?:boolean;quota?:CricketDataQuota};
 type Fetcher=typeof fetch;
@@ -80,7 +97,7 @@ export function normalizeMatch(input:unknown):RealMatch|null{
  }).slice(0,8);
  const competition=str(m.seriesName??m.series_name??m.competition??m.series,150);
  const seriesId=str(m.series_id??m.seriesId,100);
- return {id,name,teams,format:(str(m.matchType,30)||'Cricket').toUpperCase(),venue:str(m.venue,150)||null,startsAt:startDate(m.dateTimeGMT),status,state:matchState(m,status),innings,...(competition?{competition}:{}),...(seriesId?{seriesId}:{}),...(typeof m.fantasyEnabled==='boolean'?{fantasyEnabled:m.fantasyEnabled}:{})};
+ return {id,name,teams,teamIds:teams.map(stableTeamId),format:(str(m.matchType,30)||'Cricket').toUpperCase(),venue:str(m.venue,150)||null,startsAt:startDate(m.dateTimeGMT),status,state:matchState(m,status),innings,...(competition?{competition}:{}),...(seriesId?{seriesId}:{}),...(typeof m.fantasyEnabled==='boolean'?{fantasyEnabled:m.fantasyEnabled}:{})};
 }
 export function normalizeCricketDataMatch(input:unknown):RealMatch|null{
  const match=normalizeMatch(input);if(!match)return null;

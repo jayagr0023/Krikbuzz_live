@@ -7,10 +7,11 @@
     "dev": "concurrently -k \"node --watch --import tsx server/index.ts\" \"vite --host 0.0.0.0\"",
     "start": "node --import tsx server/index.ts",
     "build": "vite build",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "test:contract": "node --import tsx tests/contract.ts",
+    "test:contract": "node --import tsx tests/contract.ts && node --import tsx tests/favorites-contract.ts && node --import tsx tests/replay-contract.ts",
     "test:load": "node --import tsx tests/load.ts",
+    "test:load:scale": "node --import tsx tests/load.ts --scale",
     "build:site": "node scripts/build-hosted.mjs"
   },
   "dependencies": {
